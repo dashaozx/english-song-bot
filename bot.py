@@ -67,6 +67,7 @@ pause_choice_kb = ReplyKeyboardMarkup(
 
 current_question: Dict[int, Dict[str, object]] = {}
 prep_quiz_progress: Dict[int, int] = {}
+prep_semi_progress: Dict[int, int] = {}
 
 NEW_RULES_CHUNK_QUESTIONS = [
     {
@@ -126,6 +127,74 @@ NEW_RULES_CHUNK_QUESTIONS = [
         "explanation": "see the pattern — замечать повторяющуюся ситуацию или закономерность.",
     },
 ]
+
+NEW_RULES_SEMI_QUESTIONS = [
+    {
+        "situation": "You spend all night worrying about what he thinks and can't stop overthinking.",
+        "sentence": "I __________ when I think about him.",
+        "options": ["keep pushing forward", "make myself crazy", "kick him out"],
+        "answer": 1,
+        "chunk": "make myself crazy",
+        "explanation": "make myself crazy — изводить себя переживаниями и постоянными мыслями.",
+    },
+    {
+        "situation": "Your ex is calling late at night, but you decide not to answer.",
+        "sentence": "I'm not going to __________.",
+        "options": ["pick up the phone", "see the pattern", "let him in"],
+        "answer": 0,
+        "chunk": "pick up the phone",
+        "explanation": "pick up the phone — взять трубку, ответить на звонок.",
+    },
+    {
+        "situation": "He wants to come back into your life, but you don't want to give him another chance.",
+        "sentence": "I'm not going to __________ again.",
+        "options": ["get over him", "kick him out", "let him in"],
+        "answer": 2,
+        "chunk": "let him in",
+        "explanation": "let someone in — впустить кого-то; в этом контексте — снова подпустить человека к себе.",
+    },
+    {
+        "situation": "He refuses to leave your flat, so you tell him to go.",
+        "sentence": "I had to __________.",
+        "options": ["pull him backwards", "kick him out", "pick up the phone"],
+        "answer": 1,
+        "chunk": "kick him out",
+        "explanation": "kick someone out — выгнать кого-то или заставить уйти.",
+    },
+    {
+        "situation": "It's been six months since the breakup, and you're trying to move on emotionally.",
+        "sentence": "I'm still trying to __________.",
+        "options": ["get over him", "let him in", "make myself crazy"],
+        "answer": 0,
+        "chunk": "get over him",
+        "explanation": "get over someone — пережить расставание и эмоционально отпустить человека.",
+    },
+    {
+        "situation": "Things are difficult, but you don't want to give up.",
+        "sentence": "I'll __________.",
+        "options": ["see the pattern", "keep pushing forward", "kick him out"],
+        "answer": 1,
+        "chunk": "keep pushing forward",
+        "explanation": "keep pushing forward — продолжать двигаться вперёд, несмотря на трудности.",
+    },
+    {
+        "situation": "Every time you return to this relationship, you feel that you are not making progress.",
+        "sentence": "This relationship seems to __________.",
+        "options": ["pull me backwards", "pick up the phone", "get over him"],
+        "answer": 0,
+        "chunk": "pull me backwards",
+        "explanation": "pull someone backwards — тянуть кого-то назад, мешать двигаться дальше.",
+    },
+    {
+        "situation": "You realise that the same thing keeps happening in your relationships.",
+        "sentence": "Now I can finally __________.",
+        "options": ["let him in", "make myself crazy", "see the pattern"],
+        "answer": 2,
+        "chunk": "see the pattern",
+        "explanation": "see the pattern — замечать повторяющуюся ситуацию или закономерность.",
+    },
+]
+
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -290,6 +359,23 @@ async def send_prep_quiz_question(message: Message, user_id: int):
     )
 
 
+async def send_prep_semi_question(message: Message, user_id: int):
+    question_index = prep_semi_progress.get(user_id, 0)
+    question = NEW_RULES_SEMI_QUESTIONS[question_index]
+    buttons = [
+        [InlineKeyboardButton(text=f"{chr(65 + i)}. {option}", callback_data=f"prepsa:{question_index}:{i}")]
+        for i, option in enumerate(question["options"])
+    ]
+    await message.answer(
+        f"🧩 <b>SEMI-CONTROLLED PRACTICE</b> · {question_index + 1}/8\n\n"
+        f"<i>{question['situation']}</i>\n\n"
+        f"<b>{question['sentence']}</b>\n\n"
+        "Выбери выражение, которое лучше всего подходит по смыслу:",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+    )
+
+
 @router.callback_query(F.data.startswith("prepqa:"))
 async def cb_prep_quiz_answer(cb: CallbackQuery):
     try:
@@ -318,7 +404,7 @@ async def cb_prep_quiz_answer(cb: CallbackQuery):
         ])
     else:
         next_button = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎵 Перейти к заданиям песни", callback_data="prepquiz_done:new_rules")]
+            [InlineKeyboardButton(text="➡️ Следующее задание", callback_data="prepsemi_start:new_rules")]
         ])
 
     try:
@@ -344,6 +430,75 @@ async def cb_prep_quiz_next(cb: CallbackQuery):
         return await cb.answer()
     await cb.answer()
     await send_prep_quiz_question(cb.message, user_id)
+
+
+@router.callback_query(F.data == "prepsemi_start:new_rules")
+async def cb_prep_semi_start(cb: CallbackQuery):
+    prep_semi_progress[cb.from_user.id] = 0
+    await cb.answer()
+    await send_prep_semi_question(cb.message, cb.from_user.id)
+
+
+@router.callback_query(F.data.startswith("prepsa:"))
+async def cb_prep_semi_answer(cb: CallbackQuery):
+    try:
+        _, question_index, option_index = cb.data.split(":")
+        question_index = int(question_index)
+        option_index = int(option_index)
+    except (ValueError, TypeError):
+        return await cb.answer()
+
+    user_id = cb.from_user.id
+    if prep_semi_progress.get(user_id) != question_index or question_index >= len(NEW_RULES_SEMI_QUESTIONS):
+        return await cb.answer("Это задание уже завершено или устарело.")
+
+    question = NEW_RULES_SEMI_QUESTIONS[question_index]
+    if option_index != question["answer"]:
+        return await cb.answer("Не совсем 🙂 Подумай о ситуации и попробуй ещё раз.", show_alert=True)
+
+    next_index = question_index + 1
+    prep_semi_progress[user_id] = next_index
+    await cb.answer("Верно! ✅")
+
+    if next_index < len(NEW_RULES_SEMI_QUESTIONS):
+        next_button = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="➡️ Следующий вопрос", callback_data=f"prepsn:{next_index}")]
+        ])
+    else:
+        next_button = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎵 Перейти к заданиям песни", callback_data="prepsemi_done:new_rules")]
+        ])
+
+    try:
+        await cb.message.edit_text(
+            f"✅ <b>Правильно!</b>\n\n"
+            f"<b>{question['chunk']}</b>\n"
+            f"💡 {question['explanation']}",
+            parse_mode="HTML",
+            reply_markup=next_button,
+        )
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data.startswith("prepsn:"))
+async def cb_prep_semi_next(cb: CallbackQuery):
+    try:
+        question_index = int(cb.data.split(":", 1)[1])
+    except ValueError:
+        return await cb.answer()
+    user_id = cb.from_user.id
+    if prep_semi_progress.get(user_id) != question_index:
+        return await cb.answer()
+    await cb.answer()
+    await send_prep_semi_question(cb.message, user_id)
+
+
+@router.callback_query(F.data == "prepsemi_done:new_rules")
+async def cb_prep_semi_done(cb: CallbackQuery):
+    await cb.answer()
+    prep_semi_progress.pop(cb.from_user.id, None)
+    await show_fragments_menu(cb.message, "new_rules")
 
 
 @router.callback_query(F.data == "prepquiz_done:new_rules")
