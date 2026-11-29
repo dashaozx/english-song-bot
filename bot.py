@@ -264,64 +264,27 @@ NEW_RULES_SITUATION_QUESTIONS = [
         "title": "The ex-boyfriend",
         "situation": "Your friend keeps checking her ex-boyfriend's social media. Every time she sees his photos, she feels upset.",
         "prompt": "What would you say to her?",
-        # Accept the target chunks in natural forms with changed pronouns/verb forms.
-        "accepted_chunks": [
-            "make yourself crazy", "making yourself crazy",
-            "pull you backwards", "pulling you backwards",
-            "get over him", "getting over him",
-            "keep pushing forward",
-        ],
+        "accepted_chunks": ["make yourself crazy", "get over him", "keep pushing forward", "pull someone backwards"],
     },
     {
         "title": "The late-night call",
         "situation": "Your friend's ex keeps calling late at night and asking to come over.",
         "prompt": "What advice would you give your friend?",
-        "accepted_chunks": [
-            "pick up the phone", "picking up the phone",
-            "let him in", "letting him in",
-            "kick him out", "kicking him out",
-        ],
+        "accepted_chunks": ["pick up the phone", "let him in", "kick him out"],
     },
     {
         "title": "The bad influence",
         "situation": "Your friend is trying to change her life, but someone keeps bringing her back to old habits.",
         "prompt": "How would you describe this situation? What could your friend do?",
-        "accepted_chunks": [
-            "pull me backwards", "pulling me backwards",
-            "pull her backwards", "pulling her backwards",
-            "pull you backwards", "pulling you backwards",
-            "keep pushing forward",
-        ],
+        "accepted_chunks": ["pull someone backwards", "keep pushing forward"],
     },
     {
         "title": "The repeated mistake",
         "situation": "Your friend has returned to the same unhappy relationship three times. Now she's thinking about doing it again.",
         "prompt": "What would you say to help your friend see the situation clearly?",
-        "accepted_chunks": [
-            "see the pattern", "seeing the pattern",
-            "make yourself crazy", "making yourself crazy",
-            "get over him", "getting over him",
-        ],
+        "accepted_chunks": ["see the pattern", "make yourself crazy", "get over him"],
     },
 ]
-
-
-def normalize_chunk_text(text: str) -> str:
-    """Normalize punctuation and spacing while preserving the words for phrase matching."""
-    text = (text or "").lower().replace("’", "'")
-    text = re.sub(r"[^\\w\\s']", " ", text, flags=re.UNICODE)
-    return " ".join(text.split())
-
-
-def find_matching_chunk(answer: str, accepted_chunks: list[str]) -> str | None:
-    """Find a whole lexical phrase, not just a loose substring."""
-    normalized_answer = f" {normalize_chunk_text(answer)} "
-    for chunk in accepted_chunks:
-        normalized_chunk = normalize_chunk_text(chunk)
-        if f" {normalized_chunk} " in normalized_answer:
-            return chunk
-    return None
-
 
 
 def init_db():
@@ -1073,6 +1036,29 @@ async def cb_hint_gap(cb: CallbackQuery):
         pass
     await cb.answer()
 
+# Flexible matching for lexical chunks: recognise the core expression even when
+# the learner changes the tense or the object pronoun.
+NEW_RULES_CHUNK_PATTERNS = {
+    "make yourself crazy": r"\b(?:mak(?:e|es|ing)|made)\s+(?:(?:myself|yourself|himself|herself|itself|ourselves|yourselves|themselves|me|you|him|her|us|them)\s+)?crazy\b",
+    "pick up the phone": r"\bpick(?:s|ed|ing)?\s+up\s+(?:the\s+)?phone\b",
+    "let him in": r"\blet(?:s|ting)?\s+(?:(?:me|you|him|her|us|them|someone)\s+)?in\b",
+    "kick him out": r"\bkick(?:s|ed|ing)?\s+(?:(?:me|you|him|her|us|them|someone)\s+)?out\b",
+    "get over him": r"\b(?:get|gets|getting|got|gotten)\s+over\s+(?:me|you|him|her|us|them|someone)\b",
+    "keep pushing forward": r"\bkeep(?:s|ing)?\s+push(?:es|ed|ing)?\s+forward\b",
+    "pull someone backwards": r"\bpull(?:s|ed|ing)?\s+(?:(?:me|you|him|her|us|them|someone)\s+)?backwards?\b",
+    "see the pattern": r"\b(?:see|sees|seeing|saw|seen)\s+(?:the\s+)?pattern\b",
+}
+
+def find_matching_new_rules_chunk(answer: str, accepted_chunks: list[str]) -> str | None:
+    """Return the canonical chunk only when its core wording is present."""
+    text = " ".join(answer.lower().split())
+    for chunk in accepted_chunks:
+        pattern = NEW_RULES_CHUNK_PATTERNS.get(chunk)
+        if pattern and re.search(pattern, text, flags=re.IGNORECASE):
+            return chunk
+    return None
+
+
 async def check_answer(message: Message):
     user_id = message.from_user.id
 
@@ -1084,8 +1070,8 @@ async def check_answer(message: Message):
             prep_situation_progress.pop(user_id, None)
             return
         question = NEW_RULES_SITUATION_QUESTIONS[question_index]
-        answer = message.text or ""
-        matched_chunk = find_matching_chunk(answer, question["accepted_chunks"])
+        answer = (message.text or "").strip()
+        matched_chunk = find_matching_new_rules_chunk(answer, question["accepted_chunks"])
         if not matched_chunk:
             examples = ", ".join(question["accepted_chunks"])
             return await message.answer(
