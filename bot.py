@@ -69,6 +69,7 @@ current_question: Dict[int, Dict[str, object]] = {}
 prep_quiz_progress: Dict[int, int] = {}
 prep_semi_progress: Dict[int, int] = {}
 prep_memory_progress: Dict[int, int] = {}
+prep_situation_progress: Dict[int, int] = {}
 
 NEW_RULES_CHUNK_QUESTIONS = [
     {
@@ -257,6 +258,34 @@ NEW_RULES_MEMORY_QUESTIONS = [
 ]
 
 
+NEW_RULES_SITUATION_QUESTIONS = [
+    {
+        "title": "The ex-boyfriend",
+        "situation": "Your friend keeps checking her ex-boyfriend's social media. Every time she sees his photos, she feels upset.",
+        "prompt": "What would you say to her?",
+        "accepted_chunks": ["make yourself crazy", "get over him", "keep pushing forward"],
+    },
+    {
+        "title": "The late-night call",
+        "situation": "Your friend's ex keeps calling late at night and asking to come over.",
+        "prompt": "What advice would you give your friend?",
+        "accepted_chunks": ["pick up the phone", "let him in", "kick him out"],
+    },
+    {
+        "title": "The bad influence",
+        "situation": "Your friend is trying to change her life, but someone keeps bringing her back to old habits.",
+        "prompt": "How would you describe this situation? What could your friend do?",
+        "accepted_chunks": ["pull me backwards", "pulling me backwards", "pull her backwards", "pulling her backwards", "keep pushing forward"],
+    },
+    {
+        "title": "The repeated mistake",
+        "situation": "Your friend has returned to the same unhappy relationship three times. Now she's thinking about doing it again.",
+        "prompt": "What would you say to help your friend see the situation clearly?",
+        "accepted_chunks": ["see the pattern", "make yourself crazy", "get over him"],
+    },
+]
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
@@ -322,6 +351,7 @@ def clear_new_rules_activity(user_id: int):
     prep_quiz_progress.pop(user_id, None)
     prep_semi_progress.pop(user_id, None)
     prep_memory_progress.pop(user_id, None)
+    prep_situation_progress.pop(user_id, None)
     active = current_question.get(user_id)
     if active and active.get("song_id") == "new_rules":
         current_question.pop(user_id, None)
@@ -334,6 +364,7 @@ async def show_new_rules_learning_path(message: Message, user_id: int):
         ("quick", "🧩 QUICK PICK!", "Выбрать значение чанка"),
         ("tricky", "⭐ TRICKY PICK!", "Выбрать чанк по ситуации"),
         ("memory", "🧠 MEMORY CHALLENGE!", "Вспомнить и написать чанк"),
+        ("situation", "🎭 SITUATION CHALLENGE!", "Использовать чанк в новой ситуации"),
         ("song", "🎧 Song exercises", "Прежние задания по песне"),
     ]
     rows = []
@@ -476,6 +507,23 @@ async def send_prep_memory_question(message: Message, user_id: int):
         f"💭 <i>{question['clue']}</i>\n\n"
         f"<b>{question['sentence']}</b>\n\n"
         "Вспомни выражение и напиши его по-английски. Без списка вариантов 🙂",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")]
+        ]),
+    )
+
+
+async def send_prep_situation_question(message: Message, user_id: int):
+    question_index = prep_situation_progress.get(user_id, 0)
+    question = NEW_RULES_SITUATION_QUESTIONS[question_index]
+    await message.answer(
+        f"🎭 <b>SITUATION CHALLENGE!</b> · {question_index + 1}/4\n\n"
+        f"<b>{question['title']}</b>\n"
+        f"{question['situation']}\n\n"
+        f"<b>{question['prompt']}</b>\n\n"
+        "Write your answer in English. Use at least <b>one</b> suitable chunk from New Rules. "
+        "You can write one or two sentences.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")]
@@ -990,6 +1038,47 @@ async def cb_hint_gap(cb: CallbackQuery):
 async def check_answer(message: Message):
     user_id = message.from_user.id
 
+    # During New Rules Situation Challenge, accept a free response containing
+    # at least one chunk appropriate to the current situation.
+    if user_id in prep_situation_progress:
+        question_index = prep_situation_progress[user_id]
+        if question_index >= len(NEW_RULES_SITUATION_QUESTIONS):
+            prep_situation_progress.pop(user_id, None)
+            return
+        question = NEW_RULES_SITUATION_QUESTIONS[question_index]
+        answer = " ".join((message.text or "").lower().strip().replace(".", " ").replace(",", " ").replace("!", " ").replace("?", " ").split())
+        matched_chunk = next(
+            (chunk for chunk in question["accepted_chunks"] if chunk in answer),
+            None,
+        )
+        if not matched_chunk:
+            examples = ", ".join(question["accepted_chunks"])
+            return await message.answer(
+                "Хорошая попытка 🙂 Но я пока не вижу подходящего выражения из New Rules.\n"
+                f"Попробуй ещё раз и используй хотя бы один из этих chunks: <b>{examples}</b>",
+                parse_mode="HTML",
+            )
+
+        next_index = question_index + 1
+        prep_situation_progress[user_id] = next_index
+        if next_index < len(NEW_RULES_SITUATION_QUESTIONS):
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="➡️ Next situation", callback_data=f"prepsituation_next:{next_index}")],
+                [InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")],
+            ])
+        else:
+            set_learning_stage_done(user_id, "situation")
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
+            ])
+        return await message.answer(
+            "✅ <b>Nice work!</b>\n\n"
+            f"I found this chunk in your answer: <b>{matched_chunk}</b>\n"
+            "You used the expression in a new situation. That's the goal!",
+            parse_mode="HTML",
+            reply_markup=keyboard,
+        )
+
     # During New Rules Memory Challenge, check the learner's typed lexical chunk first.
     if user_id in prep_memory_progress:
         question_index = prep_memory_progress[user_id]
@@ -1211,6 +1300,9 @@ async def cb_new_rules_learning_path(cb: CallbackQuery):
     if stage == "memory":
         prep_memory_progress[user_id] = 0
         return await send_prep_memory_question(cb.message, user_id)
+    if stage == "situation":
+        prep_situation_progress[user_id] = 0
+        return await send_prep_situation_question(cb.message, user_id)
     if stage == "song":
         clear_new_rules_activity(user_id)
         return await show_fragments_menu(cb.message, "new_rules")
@@ -1243,6 +1335,19 @@ async def cb_prep_memory_next(cb: CallbackQuery):
         return await cb.answer()
     await cb.answer()
     await send_prep_memory_question(cb.message, user_id)
+
+
+@router.callback_query(F.data.startswith("prepsituation_next:"))
+async def cb_prep_situation_next(cb: CallbackQuery):
+    try:
+        question_index = int(cb.data.split(":", 1)[1])
+    except ValueError:
+        return await cb.answer()
+    user_id = cb.from_user.id
+    if prep_situation_progress.get(user_id) != question_index:
+        return await cb.answer()
+    await cb.answer()
+    await send_prep_situation_question(cb.message, user_id)
 
 
 @router.callback_query(F.data.startswith("prep_song:"))
