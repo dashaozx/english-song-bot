@@ -68,6 +68,7 @@ pause_choice_kb = ReplyKeyboardMarkup(
 current_question: Dict[int, Dict[str, object]] = {}
 prep_quiz_progress: Dict[int, int] = {}
 prep_semi_progress: Dict[int, int] = {}
+prep_memory_progress: Dict[int, int] = {}
 
 NEW_RULES_CHUNK_QUESTIONS = [
     {
@@ -196,10 +197,77 @@ NEW_RULES_SEMI_QUESTIONS = [
 ]
 
 
+NEW_RULES_MEMORY_QUESTIONS = [
+    {
+        "clue": "You worry about him all night and can't stop thinking about the situation.",
+        "sentence": "I __________ when I think about him.",
+        "answers": ["make myself crazy"],
+        "display_answer": "make myself crazy",
+        "explanation": "make myself crazy — изводить себя переживаниями и постоянными мыслями.",
+    },
+    {
+        "clue": "Your ex calls late at night, but you decide not to answer.",
+        "sentence": "I'm not going to __________.",
+        "answers": ["pick up the phone"],
+        "display_answer": "pick up the phone",
+        "explanation": "pick up the phone — взять трубку, ответить на звонок.",
+    },
+    {
+        "clue": "He wants to come back into your life, but you decide not to allow it.",
+        "sentence": "I'm not going to __________ again.",
+        "answers": ["let him in", "let someone in"],
+        "display_answer": "let him in",
+        "explanation": "let someone in — впустить кого-то; в этом контексте — снова подпустить человека к себе.",
+    },
+    {
+        "clue": "He refuses to leave your flat, so you tell him to go.",
+        "sentence": "I had to __________.",
+        "answers": ["kick him out", "kick someone out"],
+        "display_answer": "kick him out",
+        "explanation": "kick someone out — выгнать кого-то или заставить уйти.",
+    },
+    {
+        "clue": "The relationship is over, and you want to recover emotionally.",
+        "sentence": "I'm trying to __________.",
+        "answers": ["get over him", "get over someone"],
+        "display_answer": "get over him",
+        "explanation": "get over someone — пережить расставание и эмоционально отпустить человека.",
+    },
+    {
+        "clue": "Things are difficult, but you don't want to give up.",
+        "sentence": "I need to __________.",
+        "answers": ["keep pushing forward"],
+        "display_answer": "keep pushing forward",
+        "explanation": "keep pushing forward — продолжать двигаться вперёд, несмотря на трудности.",
+    },
+    {
+        "clue": "This relationship stops you from making progress and moving on.",
+        "sentence": "This relationship seems to __________.",
+        "answers": ["pull me backwards", "pull me backward"],
+        "display_answer": "pull me backwards",
+        "explanation": "pull someone backwards — тянуть кого-то назад, мешать двигаться дальше.",
+    },
+    {
+        "clue": "You realise that the same thing keeps happening again and again.",
+        "sentence": "Now I can finally __________.",
+        "answers": ["see the pattern"],
+        "display_answer": "see the pattern",
+        "explanation": "see the pattern — замечать повторяющуюся ситуацию или закономерность.",
+    },
+]
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, score INTEGER NOT NULL DEFAULT 0)")
+    cur.execute("""CREATE TABLE IF NOT EXISTS learning_progress (
+        user_id INTEGER NOT NULL,
+        course_id TEXT NOT NULL,
+        stage TEXT NOT NULL,
+        completed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, course_id, stage)
+    )""")
     conn.commit()
     conn.close()
 
@@ -227,6 +295,62 @@ def add_score(user_id: int, points: int) -> int:
 
 def get_song_by_id(song_id: str) -> dict | None:
     return next((s for s in SONGS if s["id"] == song_id), None)
+
+
+def set_learning_stage_done(user_id: int, stage: str):
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute(
+        "INSERT INTO learning_progress (user_id, course_id, stage, completed) VALUES (?, 'new_rules', ?, 1) "
+        "ON CONFLICT(user_id, course_id, stage) DO UPDATE SET completed = 1",
+        (user_id, stage),
+    )
+    conn.commit()
+    conn.close()
+
+
+def get_learning_stage_status(user_id: int) -> dict:
+    conn = sqlite3.connect(DB_PATH)
+    rows = conn.execute(
+        "SELECT stage, completed FROM learning_progress WHERE user_id = ? AND course_id = 'new_rules'",
+        (user_id,),
+    ).fetchall()
+    conn.close()
+    return {stage: bool(completed) for stage, completed in rows}
+
+
+def clear_new_rules_activity(user_id: int):
+    prep_quiz_progress.pop(user_id, None)
+    prep_semi_progress.pop(user_id, None)
+    prep_memory_progress.pop(user_id, None)
+    active = current_question.get(user_id)
+    if active and active.get("song_id") == "new_rules":
+        current_question.pop(user_id, None)
+
+
+async def show_new_rules_learning_path(message: Message, user_id: int):
+    status = get_learning_stage_status(user_id)
+    stages = [
+        ("presentation", "💬 Presentation", "Диалог Anna и Lisa"),
+        ("quick", "🧩 QUICK PICK!", "Выбрать значение чанка"),
+        ("tricky", "⭐ TRICKY PICK!", "Выбрать чанк по ситуации"),
+        ("memory", "🧠 MEMORY CHALLENGE!", "Вспомнить и написать чанк"),
+        ("song", "🎧 Song exercises", "Прежние задания по песне"),
+    ]
+    rows = []
+    for stage, title, description in stages:
+        mark = "✅" if status.get(stage) else "▫️"
+        rows.append([InlineKeyboardButton(
+            text=f"{mark} {title}",
+            callback_data=f"path:new_rules:{stage}",
+        )])
+    rows.append([InlineKeyboardButton(text="⬅️ Back to songs", callback_data="path:new_rules:exit")])
+    await message.answer(
+        "🎵 <b>NEW RULES — YOUR LEARNING PATH</b>\n\n"
+        "Choose what you want to practise. You can return to any stage and try it again.\n\n"
+        "✅ — completed  ·  ▫️ — not completed yet",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+    )
 
 def get_words_keyboard(words: list, selected_indices: list, hint_pos=None, practice_url: str = "") -> InlineKeyboardMarkup:
     buttons = []
@@ -286,6 +410,8 @@ async def finish_step(message: Message, user_id: int):
         return
     song = get_song_by_id(data["song_id"])
     if data["fragment_index"] >= len(song["fragments"]) - 1:
+        if data["song_id"] == "new_rules":
+            set_learning_stage_done(user_id, "song")
         del current_question[user_id]
         await message.answer("🔥 Песня полностью разобрана! Превосходный результат!", reply_markup=main_kb)
         if TEACHER_CONTACT_URL:
@@ -342,6 +468,21 @@ async def handle_practice(message: Message, user_id: int, data: dict, song: dict
     await message.answer(f"✅ {note}\nТвой счет: {score} ⭐")
     await finish_step(message, user_id)
 
+async def send_prep_memory_question(message: Message, user_id: int):
+    question_index = prep_memory_progress.get(user_id, 0)
+    question = NEW_RULES_MEMORY_QUESTIONS[question_index]
+    await message.answer(
+        f"🧠 <b>MEMORY CHALLENGE!</b> · {question_index + 1}/8\n\n"
+        f"💭 <i>{question['clue']}</i>\n\n"
+        f"<b>{question['sentence']}</b>\n\n"
+        "Вспомни выражение и напиши его по-английски. Без списка вариантов 🙂",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")]
+        ]),
+    )
+
+
 async def send_prep_quiz_question(message: Message, user_id: int):
     question_index = prep_quiz_progress.get(user_id, 0)
     question = NEW_RULES_CHUNK_QUESTIONS[question_index]
@@ -349,8 +490,9 @@ async def send_prep_quiz_question(message: Message, user_id: int):
         [InlineKeyboardButton(text=f"{chr(65 + i)}. {option}", callback_data=f"prepqa:{question_index}:{i}")]
         for i, option in enumerate(question["options"])
     ]
+    buttons.append([InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")])
     await message.answer(
-        f"🧠 <b>CONTROLLED PRACTICE</b> · {question_index + 1}/8\n\n"
+        f"🧩 <b>QUICK PICK!</b> · {question_index + 1}/8\n\n"
         f"<b>{question['chunk']}</b>\n"
         f"<i>{question['example']}</i>\n\n"
         "Выбери правильное значение:",
@@ -366,8 +508,9 @@ async def send_prep_semi_question(message: Message, user_id: int):
         [InlineKeyboardButton(text=f"{chr(65 + i)}. {option}", callback_data=f"prepsa:{question_index}:{i}")]
         for i, option in enumerate(question["options"])
     ]
+    buttons.append([InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")])
     await message.answer(
-        f"🧩 <b>SEMI-CONTROLLED PRACTICE</b> · {question_index + 1}/8\n\n"
+        f"⭐ <b>TRICKY PICK!</b> · {question_index + 1}/8\n\n"
         f"<i>{question['situation']}</i>\n\n"
         f"<b>{question['sentence']}</b>\n\n"
         "Выбери выражение, которое лучше всего подходит по смыслу:",
@@ -403,8 +546,9 @@ async def cb_prep_quiz_answer(cb: CallbackQuery):
             [InlineKeyboardButton(text="➡️ Следующий вопрос", callback_data=f"prepqn:{next_index}")]
         ])
     else:
+        set_learning_stage_done(user_id, "quick")
         next_button = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="➡️ Следующее задание", callback_data="prepsemi_start:new_rules")]
+            [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
         ])
 
     try:
@@ -465,8 +609,9 @@ async def cb_prep_semi_answer(cb: CallbackQuery):
             [InlineKeyboardButton(text="➡️ Следующий вопрос", callback_data=f"prepsn:{next_index}")]
         ])
     else:
+        set_learning_stage_done(user_id, "tricky")
         next_button = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎵 Перейти к заданиям песни", callback_data="prepsemi_done:new_rules")]
+            [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
         ])
 
     try:
@@ -496,16 +641,29 @@ async def cb_prep_semi_next(cb: CallbackQuery):
 
 @router.callback_query(F.data == "prepsemi_done:new_rules")
 async def cb_prep_semi_done(cb: CallbackQuery):
+    user_id = cb.from_user.id
     await cb.answer()
-    prep_semi_progress.pop(cb.from_user.id, None)
-    await show_fragments_menu(cb.message, "new_rules")
+    prep_semi_progress.pop(user_id, None)
+    set_learning_stage_done(user_id, "tricky")
+    await show_new_rules_learning_path(cb.message, user_id)
+
+
+@router.callback_query(F.data == "prepmemory_done:new_rules")
+async def cb_prep_memory_done(cb: CallbackQuery):
+    user_id = cb.from_user.id
+    await cb.answer()
+    prep_memory_progress.pop(user_id, None)
+    set_learning_stage_done(user_id, "memory")
+    await show_new_rules_learning_path(cb.message, user_id)
 
 
 @router.callback_query(F.data == "prepquiz_done:new_rules")
 async def cb_prep_quiz_done(cb: CallbackQuery):
+    user_id = cb.from_user.id
     await cb.answer()
-    prep_quiz_progress.pop(cb.from_user.id, None)
-    await show_fragments_menu(cb.message, "new_rules")
+    prep_quiz_progress.pop(user_id, None)
+    set_learning_stage_done(user_id, "quick")
+    await show_new_rules_learning_path(cb.message, user_id)
 
 
 @router.callback_query(F.data.startswith("opt:"))
@@ -697,6 +855,8 @@ async def cb_word_click(cb: CallbackQuery):
         data.pop("target_index", None)
 
         if data["fragment_index"] >= len(song["fragments"]) - 1:
+            if data["song_id"] == "new_rules":
+                set_learning_stage_done(user_id, "song")
             del current_question[user_id]
             await cb.message.answer("🔥 **Песня полностью разобрана! Превосходный результат!**", reply_markup=main_kb)
             # ИСПРАВЛЕНО: раньше сюда передавался cb.message, из-за чего
@@ -829,6 +989,39 @@ async def cb_hint_gap(cb: CallbackQuery):
 
 async def check_answer(message: Message):
     user_id = message.from_user.id
+
+    # During New Rules Memory Challenge, check the learner's typed lexical chunk first.
+    if user_id in prep_memory_progress:
+        question_index = prep_memory_progress[user_id]
+        if question_index >= len(NEW_RULES_MEMORY_QUESTIONS):
+            prep_memory_progress.pop(user_id, None)
+            return
+        question = NEW_RULES_MEMORY_QUESTIONS[question_index]
+        answer = " ".join((message.text or "").lower().strip().replace(".", "").replace(",", "").split())
+        accepted = [" ".join(item.lower().strip().replace(".", "").replace(",", "").split()) for item in question["answers"]]
+        if answer not in accepted:
+            return await message.answer(
+                "Not quite 🙂 Попробуй ещё раз. Вспомни выражение из диалога и напиши его полностью.")
+
+        next_index = question_index + 1
+        prep_memory_progress[user_id] = next_index
+        if next_index < len(NEW_RULES_MEMORY_QUESTIONS):
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="➡️ Следующий вопрос", callback_data=f"prepmemory_next:{next_index}")]
+            ])
+        else:
+            set_learning_stage_done(user_id, "memory")
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
+            ])
+        return await message.answer(
+            f"✅ <b>That's right!</b>\n\n"
+            f"<b>{question['display_answer']}</b>\n"
+            f"💡 {question['explanation']}",
+            parse_mode="HTML",
+            reply_markup=keyboard,
+        )
+
     if user_id not in current_question or any(current_question[user_id].get(k) for k in ["awaiting_next", "awaiting_continue"]):
         return
     
@@ -851,6 +1044,8 @@ async def check_answer(message: Message):
         trans = fragment.get("translation_ru", "")
 
         if data["fragment_index"] >= len(song["fragments"]) - 1:
+            if data["song_id"] == "new_rules":
+                set_learning_stage_done(user_id, "song")
             del current_question[user_id]
             await message.answer(f"✅ Correct! (Total: {score} ⭐)\n\nTranslation: {trans}\n\n🔥 Song Finished!", reply_markup=main_kb)
             return await show_songs_menu(message, user_id)
@@ -906,6 +1101,8 @@ async def show_fragments_menu(message: Message, song_id: str):
         [InlineKeyboardButton(text=str(i + 1), callback_data=f"sel_f:{song_id}:{i}") for i in range(j, min(j + 4, len(song["fragments"])))]
         for j in range(0, len(song["fragments"]), 4)
     ]
+    if song_id == "new_rules":
+        btns.append([InlineKeyboardButton(text="↩️ Learning Path", callback_data="path:new_rules:menu")])
     await message.answer(f"Choose a fragment for {song['title']}:", reply_markup=InlineKeyboardMarkup(inline_keyboard=btns))
 
 @router.callback_query(F.data.startswith("song:"))
@@ -952,73 +1149,101 @@ async def cb_song(cb: CallbackQuery):
     else:
         await show_fragments_menu(cb.message, song_id)
 
+async def send_new_rules_presentation(message: Message, user_id: int):
+    set_learning_stage_done(user_id, "presentation")
+    await message.answer(
+        "📚 <b>WITH PREPARATION</b>\n"
+        "<i>Знакомимся с выражениями в контексте</i>\n\n"
+        "💬 <b>Anna & Lisa</b>\n"
+        "Прочитай разговор. Обрати внимание на выражения, выделенные жирным.",
+        parse_mode="HTML",
+    )
+    await message.answer(
+        "👩 <b>ANNA</b>\n"
+        "I can't stop thinking about him. I <b>make myself crazy</b> "
+        "every time he doesn't reply to my messages.", parse_mode="HTML")
+    await message.answer(
+        "👩‍🦰 <b>LISA</b>\n"
+        "You need to stop letting him <b>pull you backwards</b>. "
+        "You've been trying to <b>keep pushing forward</b>.", parse_mode="HTML")
+    await message.answer(
+        "👩 <b>ANNA</b>\n"
+        "But what if he calls me tonight? Should I <b>pick up the phone</b>?", parse_mode="HTML")
+    await message.answer(
+        "👩‍🦰 <b>LISA</b>\n"
+        "I wouldn't. And don't <b>let him in</b> again. "
+        "Remember, you had to <b>kick him out</b> last time!", parse_mode="HTML")
+    await message.answer(
+        "👩 <b>ANNA</b>\n"
+        "You're right. I think I'm finally starting to <b>see the pattern</b>. "
+        "I need to <b>get over him</b> and move on.", parse_mode="HTML")
+    await message.answer(
+        "🎯 <b>TARGET LANGUAGE</b>\n\n"
+        "1️⃣ make myself crazy\n2️⃣ pick up the phone\n3️⃣ let someone in\n"
+        "4️⃣ kick someone out\n5️⃣ get over someone\n6️⃣ keep pushing forward\n"
+        "7️⃣ pull someone backwards\n8️⃣ see the pattern\n\n"
+        "💡 Прочитай диалог ещё раз и обрати внимание, как эти выражения используются в речи.",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
+        ]),
+    )
+
+
+@router.callback_query(F.data.startswith("path:new_rules:"))
+async def cb_new_rules_learning_path(cb: CallbackQuery):
+    stage = cb.data.split(":", 2)[2]
+    user_id = cb.from_user.id
+    await cb.answer()
+    if stage in ("menu", "exit"):
+        clear_new_rules_activity(user_id)
+        if stage == "exit":
+            return await show_songs_menu(cb.message, user_id)
+        return await show_new_rules_learning_path(cb.message, user_id)
+    if stage == "presentation":
+        return await send_new_rules_presentation(cb.message, user_id)
+    if stage == "quick":
+        prep_quiz_progress[user_id] = 0
+        return await send_prep_quiz_question(cb.message, user_id)
+    if stage == "tricky":
+        prep_semi_progress[user_id] = 0
+        return await send_prep_semi_question(cb.message, user_id)
+    if stage == "memory":
+        prep_memory_progress[user_id] = 0
+        return await send_prep_memory_question(cb.message, user_id)
+    if stage == "song":
+        clear_new_rules_activity(user_id)
+        return await show_fragments_menu(cb.message, "new_rules")
+
+
 @router.callback_query(F.data.startswith("mode:"))
 async def cb_learning_mode(cb: CallbackQuery):
     _, mode, song_id = cb.data.split(":", 2)
     await cb.answer()
-
     if mode == "direct":
         await show_fragments_menu(cb.message, song_id)
-    elif mode == "prep":
-        # Presentation is split into short Telegram messages for easier reading.
-        await cb.message.answer(
-            "📚 <b>WITH PREPARATION</b>\n"
-            "<i>Знакомимся с выражениями в контексте</i>\n\n"
-            "💬 <b>Anna & Lisa</b>\n"
-            "Прочитай разговор. Обрати внимание на выражения, выделенные жирным.",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "👩 <b>ANNA</b>\n"
-            "I can't stop thinking about him. I <b>make myself crazy</b> "
-            "every time he doesn't reply to my messages.",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "👩‍🦰 <b>LISA</b>\n"
-            "You need to stop letting him <b>pull you backwards</b>. "
-            "You've been trying to <b>keep pushing forward</b>.",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "👩 <b>ANNA</b>\n"
-            "But what if he calls me tonight? Should I <b>pick up the phone</b>?",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "👩‍🦰 <b>LISA</b>\n"
-            "I wouldn't. And don't <b>let him in</b> again. "
-            "Remember, you had to <b>kick him out</b> last time!",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "👩 <b>ANNA</b>\n"
-            "You're right. I think I'm finally starting to <b>see the pattern</b>. "
-            "I need to <b>get over him</b> and move on.",
-            parse_mode="HTML",
-        )
-        await cb.message.answer(
-            "🎯 <b>TARGET LANGUAGE</b>\n\n"
-            "1️⃣ make myself crazy\n"
-            "2️⃣ pick up the phone\n"
-            "3️⃣ let someone in\n"
-            "4️⃣ kick someone out\n"
-            "5️⃣ get over someone\n"
-            "6️⃣ keep pushing forward\n"
-            "7️⃣ pull someone backwards\n"
-            "8️⃣ see the pattern\n\n"
-            "💡 Прочитай диалог ещё раз и обрати внимание, как эти выражения используются в речи.",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🧠 Проверить понимание · 8 вопросов", callback_data="prepquiz_start:new_rules")]
-            ]),
-        )
+    elif mode == "prep" and song_id == "new_rules":
+        clear_new_rules_activity(cb.from_user.id)
+        await show_new_rules_learning_path(cb.message, cb.from_user.id)
 
 @router.callback_query(F.data == "prepquiz_start:new_rules")
 async def cb_prep_quiz_start(cb: CallbackQuery):
     prep_quiz_progress[cb.from_user.id] = 0
     await cb.answer()
     await send_prep_quiz_question(cb.message, cb.from_user.id)
+
+@router.callback_query(F.data.startswith("prepmemory_next:"))
+async def cb_prep_memory_next(cb: CallbackQuery):
+    try:
+        question_index = int(cb.data.split(":", 1)[1])
+    except ValueError:
+        return await cb.answer()
+    user_id = cb.from_user.id
+    if prep_memory_progress.get(user_id) != question_index:
+        return await cb.answer()
+    await cb.answer()
+    await send_prep_memory_question(cb.message, user_id)
+
 
 @router.callback_query(F.data.startswith("prep_song:"))
 async def cb_prep_song(cb: CallbackQuery):

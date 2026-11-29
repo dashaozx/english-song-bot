@@ -3,10 +3,10 @@
     "id": "dragons_bones",
     "title": "Imagine Dragons - Bones 🦴",
     "intro_video_note": {
-    "file": "dragons_bones.mp4",
-    "start": 0,
-    "end": 60
-},
+      "file": "dragons_bones.mp4",
+      "start": 0,
+      "end": 60
+    },
     "fragments": [
       {
         "file": "dragons_bones.mp4",
@@ -118,10 +118,10 @@
     "id": "the_beatles_yesterday",
     "title": "Yesterday - The Beatles",
     "intro_video_note": {
-    "file": "yesterday.mp4",
-    "start": 0,
-    "end": 60
-},
+      "file": "yesterday.mp4",
+      "start": 0,
+      "end": 60
+    },
     "fragments": [
       {
         "file": "y_0.mp4",
@@ -189,10 +189,10 @@
     "id": "miley_flowers",
     "title": "Flowers - Miley Cyrus",
     "intro_video_note": {
-    "file": "flowers.mp4",
-    "start": 0,
-    "end": 60
-},
+      "file": "flowers.mp4",
+      "start": 0,
+      "end": 60
+    },
     "fragments": [
       {
         "file": "fl_0.mp4",
@@ -278,10 +278,10 @@
     "id": "ed_sheeran_shape",
     "title": "Shape of You - Ed Sheeran",
     "intro_video_note": {
-    "file": "shape_of_you.mp4",
-    "start": 0,
-    "end": 60
-},
+      "file": "shape_of_you.mp4",
+      "start": 0,
+      "end": 60
+    },
     "fragments": [
       {
         "file": "sh_0.mp4",
@@ -531,11 +531,5 @@
         "points": 15
       }
     ]
-  },
-  {
-    "id": "imagine_dragons_bones",
-    "title": "Exercises to Bones",
-    "intro_video_note": "BAACAgIAAxkBAAIRqGrfiJR_Wd2BET5wv5JtAiDVjBCCAALfqQAC6AX5ShCigjb7qGiCPQQ",
-    "external_url": "https://learningapps.org/watch?v=pr9a3hqoc26"
   }
 ]
