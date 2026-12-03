@@ -1081,7 +1081,7 @@ NEW_RULES_CHUNK_PATTERNS = {
     ),
     "see the pattern": (
         r"\b(?:see|sees|seeing|saw|seen)\b"
-        r"(?:\s+(?:(?:the\s+same|the|same|this|that|a)\s+)?pattern)\b"
+        r"(?:\s+(?:(?:the\s+same|the|same|this|that|a)\s+)?patterns?)\b"
     ),
 }
 
