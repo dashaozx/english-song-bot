@@ -1064,10 +1064,11 @@ NEW_RULES_CHUNK_PATTERNS = {
         r"(?:\s+right)?\s+out\b"
     ),
     "get over him": (
-        r"\b(?:get|gets|getting|got|gotten)\s+over\b"
-        r"(?:\s+(?:(?:me|you|him|her|us|them|it)|"
-        r"(?:my|your|his|her|our|their)\s+(?:ex|ex-boyfriend|ex-girlfriend|relationship|breakup)|"
-        r"(?:someone|somebody|yourself)))?\b"
+        r"\b(?:get|gets|getting|got|gotten)\s+over\s+"
+        r"(?:(?:me|you|him|her|us|them|it|someone|somebody)|"
+        r"(?:my|your|his|her|our|their)\s+(?:ex|ex-boyfriend|ex-girlfriend|"
+        r"relationship|breakup)|(?:the|this|that|an?)\s+"
+        r"(?:ex|breakup|relationship|past))\b"
     ),
     "keep pushing forward": (
         r"\b(?:keep|keeps|keeping|kept)\s+(?:on\s+)?push(?:es|ed|ing)?\s+forward\b"
@@ -1085,14 +1086,14 @@ NEW_RULES_CHUNK_PATTERNS = {
 }
 
 
-def find_matching_new_rules_chunks(answer: str, accepted_chunks: list[str]) -> list[str]:
-    """Return every situation-approved chunk whose recognisable core is present."""
+def find_matching_new_rules_chunks(answer: str, accepted_chunks: list[str] | None = None) -> list[str]:
+    """Find all recognisable New Rules chunks; optionally filter to situation-approved ones."""
     text = " ".join((answer or "").lower().split())
     matched = []
-    for chunk in accepted_chunks:
-        pattern = NEW_RULES_CHUNK_PATTERNS.get(chunk)
-        if pattern and re.search(pattern, text, flags=re.IGNORECASE):
-            matched.append(chunk)
+    for chunk, pattern in NEW_RULES_CHUNK_PATTERNS.items():
+        if re.search(pattern, text, flags=re.IGNORECASE):
+            if accepted_chunks is None or chunk in accepted_chunks:
+                matched.append(chunk)
     return matched
 
 async def check_answer(message: Message):
@@ -1107,12 +1108,22 @@ async def check_answer(message: Message):
             return
         question = NEW_RULES_SITUATION_QUESTIONS[question_index]
         answer = (message.text or "").strip()
-        matched_chunks = find_matching_new_rules_chunks(answer, question["accepted_chunks"])
-        if not matched_chunks:
+        # First detect every chunk in the answer, then decide which ones fit this situation.
+        all_matched_chunks = find_matching_new_rules_chunks(answer)
+        suitable_chunks = [
+            chunk for chunk in all_matched_chunks
+            if chunk in question["accepted_chunks"]
+        ]
+        if not suitable_chunks:
             examples = ", ".join(question["accepted_chunks"])
+            found_note = (
+                "\nЯ заметил(а): " + ", ".join(all_matched_chunks) + ". "
+                "Но эти выражения не подходят к данной ситуации.\n"
+                if all_matched_chunks else "\nПока не нашёл(ла) знакомый chunk.\n"
+            )
             return await message.answer(
-                "Хорошая попытка 🙂 Но я пока не вижу подходящего выражения из New Rules.\n"
-                f"Попробуй ещё раз и используй хотя бы один из этих chunks: <b>{examples}</b>",
+                "Хорошая попытка 🙂" + found_note
+                + f"Попробуй ещё раз и используй хотя бы один подходящий chunk: <b>{examples}</b>",
                 parse_mode="HTML",
             )
 
@@ -1128,11 +1139,16 @@ async def check_answer(message: Message):
             keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="↩️ Back to Learning Path", callback_data="path:new_rules:menu")]
             ])
-        return await message.answer(
+        feedback = (
             "✅ <b>Nice work!</b>\n\n"
             "I found these chunks in your answer:\n"
-            + "\n".join(f"• <b>{chunk}</b>" for chunk in matched_chunks)
-            + "\nYou used the expressions in a new situation. That's the goal!",
+            + "\n".join(f"• <b>{chunk}</b>" for chunk in all_matched_chunks)
+            + "\n\n<b>Suitable for this situation:</b>\n"
+            + "\n".join(f"• <b>{chunk}</b>" for chunk in suitable_chunks)
+            + "\nYou used suitable expressions in a new situation. That's the goal!"
+        )
+        return await message.answer(
+            feedback,
             parse_mode="HTML",
             reply_markup=keyboard,
         )
