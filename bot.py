@@ -1037,52 +1037,63 @@ async def cb_hint_gap(cb: CallbackQuery):
     await cb.answer()
 
 # Flexible matching for New Rules chunks.
-# The patterns recognise the core wording with common tense, pronoun,
-# possessive and word-order variations. Situation-specific filtering is
-# still controlled by each question's accepted_chunks list.
+# Match the lexical core, not the complete memorised sentence.
+# Extra words and object pronouns are allowed where the construction permits them.
 NEW_RULES_CHUNK_PATTERNS = {
     "make yourself crazy": (
-        r"\b(?:mak(?:e|es|ing)|made)\b"  # verb forms
-        r"\s+(?:(?:myself|yourself|himself|herself|itself|ourselves|yourselves|themselves|"
-        r"me|you|him|her|us|them|someone|somebody)\s+)?crazy\b"
+        r"\b(?:make|makes|making|made)\b"
+        r"(?:\s+(?:myself|yourself|himself|herself|itself|ourselves|yourselves|themselves|"
+        r"me|you|him|her|us|them|someone|somebody))?"
+        r"(?:\s+\w+){0,2}\s+crazy\b"
     ),
     "pick up the phone": (
-        r"\bpick(?:s|ed|ing)?\s+(?:up\s+(?:(?:the|my|your|his|her|our|their)\s+)?phone|"
-        r"(?:(?:the|my|your|his|her|our|their)\s+)?phone\s+up)\b"
+        r"\bpick(?:s|ed|ing)?\b"
+        r"(?:\s+(?:up\s+(?:(?:the|my|your|his|her|our|their)\s+)?phone|"
+        r"(?:(?:the|my|your|his|her|our|their)\s+)?phone\s+up))\b"
     ),
     "let him in": (
-        r"\blet(?:s|ting)?\s+(?:(?:me|you|him|her|us|them|someone|somebody|anyone|"
-        r"anybody)\s+)?(?:back\s+)?in\b"
+        r"\blet(?:s|ting)?\b"
+        r"(?:\s+(?:(?:me|you|him|her|us|them|someone|somebody|anyone|anybody)|"
+        r"(?:my|your|his|her|our|their)\s+\w+))?"
+        r"(?:\s+back)?\s+in\b"
     ),
     "kick him out": (
-        r"\bkick(?:s|ed|ing)?\s+(?:(?:me|you|him|her|us|them|someone|somebody|anyone|"
-        r"anybody)\s+)?(?:right\s+)?out\b"
+        r"\bkick(?:s|ed|ing)?\b"
+        r"(?:\s+(?:(?:me|you|him|her|us|them|someone|somebody|anyone|anybody)|"
+        r"(?:my|your|his|her|our|their)\s+\w+))?"
+        r"(?:\s+right)?\s+out\b"
     ),
     "get over him": (
-        r"\b(?:get|gets|getting|got|gotten)\s+over\s+"
-        r"(?:(?:me|you|him|her|us|them|someone|somebody|it|the\s+breakup))\b"
+        r"\b(?:get|gets|getting|got|gotten)\s+over\b"
+        r"(?:\s+(?:(?:me|you|him|her|us|them|it)|"
+        r"(?:my|your|his|her|our|their)\s+(?:ex|ex-boyfriend|ex-girlfriend|relationship|breakup)|"
+        r"(?:someone|somebody|yourself)))?\b"
     ),
     "keep pushing forward": (
-        r"\b(?:keep(?:s|ing)?|kept)\s+(?:on\s+)?push(?:es|ed|ing)?\s+forward\b"
+        r"\b(?:keep|keeps|keeping|kept)\s+(?:on\s+)?push(?:es|ed|ing)?\s+forward\b"
     ),
     "pull someone backwards": (
-        r"\bpull(?:s|ed|ing)?\s+(?:(?:me|you|him|her|us|them|someone|somebody|"
-        r"anyone|anybody)\s+)?back(?:wards)?\b"
+        r"\bpull(?:s|ed|ing)?\b"
+        r"(?:\s+(?:(?:me|you|him|her|us|them|someone|somebody|anyone|anybody)|"
+        r"(?:my|your|his|her|our|their)\s+\w+))?"
+        r"(?:\s+\w+){0,1}\s+back(?:wards)?\b"
     ),
     "see the pattern": (
-        r"\b(?:see|sees|seeing|saw|seen)\s+(?:(?:the|same)\s+)?pattern\b"
+        r"\b(?:see|sees|seeing|saw|seen)\b"
+        r"(?:\s+(?:(?:the\s+same|the|same|this|that|a)\s+)?pattern)\b"
     ),
 }
 
 
-def find_matching_new_rules_chunk(answer: str, accepted_chunks: list[str]) -> str | None:
-    """Return the canonical chunk when its recognisable core is present."""
+def find_matching_new_rules_chunks(answer: str, accepted_chunks: list[str]) -> list[str]:
+    """Return every situation-approved chunk whose recognisable core is present."""
     text = " ".join((answer or "").lower().split())
+    matched = []
     for chunk in accepted_chunks:
         pattern = NEW_RULES_CHUNK_PATTERNS.get(chunk)
         if pattern and re.search(pattern, text, flags=re.IGNORECASE):
-            return chunk
-    return None
+            matched.append(chunk)
+    return matched
 
 async def check_answer(message: Message):
     user_id = message.from_user.id
@@ -1096,8 +1107,8 @@ async def check_answer(message: Message):
             return
         question = NEW_RULES_SITUATION_QUESTIONS[question_index]
         answer = (message.text or "").strip()
-        matched_chunk = find_matching_new_rules_chunk(answer, question["accepted_chunks"])
-        if not matched_chunk:
+        matched_chunks = find_matching_new_rules_chunks(answer, question["accepted_chunks"])
+        if not matched_chunks:
             examples = ", ".join(question["accepted_chunks"])
             return await message.answer(
                 "Хорошая попытка 🙂 Но я пока не вижу подходящего выражения из New Rules.\n"
@@ -1119,8 +1130,9 @@ async def check_answer(message: Message):
             ])
         return await message.answer(
             "✅ <b>Nice work!</b>\n\n"
-            f"I found this chunk in your answer: <b>{matched_chunk}</b>\n"
-            "You used the expression in a new situation. That's the goal!",
+            "I found these chunks in your answer:\n"
+            + "\n".join(f"• <b>{chunk}</b>" for chunk in matched_chunks)
+            + "\nYou used the expressions in a new situation. That's the goal!",
             parse_mode="HTML",
             reply_markup=keyboard,
         )
