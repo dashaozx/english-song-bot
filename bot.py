@@ -1071,7 +1071,9 @@ NEW_RULES_CHUNK_PATTERNS = {
         r"(?:ex|breakup|relationship|past))\b"
     ),
     "keep pushing forward": (
-        r"\b(?:keep|keeps|keeping|kept)\s+(?:on\s+)?push(?:es|ed|ing)?\s+forward\b"
+        r"\b(?:keep|keeps|keeping|kept)\s+(?:on\s+)?push(?:es|ed|ing)?\s+"
+        r"(?:(?:me|you|him|her|it|us|them|myself|yourself|himself|herself|"
+        r"itself|ourselves|yourselves|themselves|someone|somebody)\s+)?forward\b"
     ),
     "pull someone backwards": (
         r"\bpull(?:s|ed|ing)?\b"
